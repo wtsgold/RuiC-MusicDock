@@ -1,0 +1,57 @@
+name: Build Windows exe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-exe]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" pyinstaller
+
+      - name: Test
+        run: pytest -q
+
+      - name: Build
+        # uvicorn 用字符串 "musicdock.api:app" 加载应用，且内部大量动态导入，需显式收集
+        run: >
+          pyinstaller --onefile --name MusicDock
+          --add-data "web;web"
+          --hidden-import musicdock.api
+          --collect-submodules musicdock
+          --collect-submodules uvicorn
+          packaging/windows_entry.py
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $env:MUSICDOCK_HOME = "$env:RUNNER_TEMP\mdhome"
+          $env:MUSICDOCK_MUSIC_DIR = "$env:RUNNER_TEMP\mdmusic"
+          $p = Start-Process dist\MusicDock.exe -ArgumentList "serve","--no-open" -PassThru `
+                 -RedirectStandardOutput out.log -RedirectStandardError err.log
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            try { $h = Invoke-RestMethod http://127.0.0.1:8765/api/health; $ok = $true; break } catch { Start-Sleep 1 }
+          }
+          if ($ok) { $page = Invoke-WebRequest http://127.0.0.1:8765/ -UseBasicParsing }
+          Stop-Process $p -Force
+          Get-Content out.log, err.log
+          if (-not $ok) { throw "health check failed" }
+          $h | ConvertTo-Json
+          if ($page.Content -notmatch "<html") { throw "index.html not served" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicDock-windows
+          path: dist/MusicDock.exe
