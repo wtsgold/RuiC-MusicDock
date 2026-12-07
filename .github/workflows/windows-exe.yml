@@ -27,6 +27,7 @@ jobs:
         # uvicorn 用字符串 "musicdock.api:app" 加载应用，且内部大量动态导入，需显式收集
         run: >
           pyinstaller --onefile --name MusicDock
+          --paths .
           --add-data "web;web"
           --hidden-import musicdock.api
           --collect-submodules musicdock
@@ -42,6 +43,7 @@ jobs:
                  -RedirectStandardOutput out.log -RedirectStandardError err.log
           $ok = $false
           for ($i = 0; $i -lt 60; $i++) {
+            if ($p.HasExited) { break }
             try { $h = Invoke-RestMethod http://127.0.0.1:8765/api/health; $ok = $true; break } catch { Start-Sleep 1 }
           }
           if ($ok) { $page = Invoke-WebRequest http://127.0.0.1:8765/ -UseBasicParsing }
